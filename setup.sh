@@ -22,8 +22,10 @@
 #   MEM0_API_KEY=m0-...          — Mem0 Platform API key (https://app.mem0.ai); only when MEMORY_TOOL=mem0
 #   MEM0_URL=http://...          — Mem0 MCP server URL (defaults to https://mcp.mem0.ai/mcp/)
 #   MEM0_API_KEY=m0-...          — Mem0 Platform API key (https://app.mem0.ai); required unless local MEM0_URL
+#   ENABLE_RFC_ADR=yes|no        — opt-in: scaffold docs/plan & docs/adr templates + append RFC/ADR rules to AGENTS.md
 # Back-compat: ENABLE_ICM=yes|no or ENABLE_MEM0=yes|no map to MEMORY_TOOL when MEMORY_TOOL is unset
 set -e
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # -------------------------------
 # PERMISSION HELPERS
@@ -257,7 +259,7 @@ require_agent_installed() {
   esac
 }
 
-echo "🚀 AI Optimizer Setup (RTK + ICM/Mem0 + QMD/Graphify + optional tgrep)"
+echo "🚀 AI Optimizer Setup (RTK + ICM/Mem0 + QMD/Graphify + optional tgrep/RFC-ADR)"
 echo "===================================================="
 
 # -------------------------------
@@ -1959,6 +1961,118 @@ else
 fi
 
 # -------------------------------
+# RFC & ADR instructions (optional — opt-in)
+# -------------------------------
+
+RFC_ADR_ENABLED="no"
+
+write_cursor_rfc_adr_rule() {
+  [[ "$AGENT" == "cursor" ]] || return 0
+  local rules_dir="$HOME/.cursor/rules"
+  local rule_file="$rules_dir/rfc-adr.mdc"
+  mkdir -p "$rules_dir"
+  echo "📝 Writing Cursor rule: $rule_file (RFC/ADR workflow)"
+  cat > "$rule_file" << 'EOF'
+---
+description: RFC implementation plans (docs/plan) and ADRs (docs/adr)
+alwaysApply: true
+---
+
+## RFC & ADR workflow
+
+- Before implementing any **major, non-trivial, architectural** feature, write an RFC in `docs/plan/RFC-<NNNN>-<topic>-implementation-plan.md` using `docs/templates/RFC-TEMPLATE.md`. Start with **Status: Draft** (or Proposed) and align before writing production code.
+- Create an ADR in `docs/adr/ADR-<NNNN>-<topic>.md` using `docs/templates/ADR-TEMPLATE.md` **only after** the decision is implemented and merged in code. Never write an ADR for Draft/Proposed RFCs.
+- Full rules live under `## Implementation plans (RFC)` in `AGENTS.md`.
+EOF
+  echo "✅ RFC/ADR Cursor rule installed."
+}
+
+append_rfc_adr_to_agents() {
+  local target="$1"
+  local src="$SCRIPT_DIR/templates/rfc-adr/AGENTS-instructions.md"
+  if [[ ! -f "$src" ]]; then
+    echo "⚠️ Template missing: $src (skipping AGENTS.md RFC/ADR rules)."
+    return 1
+  fi
+  if grep -q "## Implementation plans (RFC)" "$target" 2>/dev/null; then
+    echo "✅ $target already has RFC/ADR instructions."
+    return 0
+  fi
+  echo "📄 Appending RFC/ADR instructions to $target..."
+  {
+    echo ""
+    cat "$src"
+    echo ""
+  } >> "$target"
+}
+
+copy_rfc_adr_template() {
+  local src="$1"
+  local dst="$2"
+  if [[ ! -f "$src" ]]; then
+    echo "⚠️ Template missing: $src"
+    return 1
+  fi
+  if [[ -f "$dst" ]]; then
+    echo "✅ Already exists (kept): $dst"
+    return 0
+  fi
+  mkdir -p "$(dirname "$dst")"
+  cp "$src" "$dst"
+  echo "📄 Created: $dst"
+}
+
+select_rfc_adr_setup() {
+  local want_rfc_adr=""
+  local tpl_dir="$SCRIPT_DIR/templates/rfc-adr"
+
+  if env_is_yes "${ENABLE_RFC_ADR:-}"; then
+    want_rfc_adr="yes"
+  elif env_is_no "${ENABLE_RFC_ADR:-}"; then
+    echo "⏭️ Skipping RFC/ADR instructions & templates (ENABLE_RFC_ADR=no)."
+    return 0
+  else
+    echo ""
+    echo "Optional: RFC & ADR workflow — add implementation-plan (RFC) & ADR rules"
+    echo "   • Appends '## Implementation plans (RFC)' to AGENTS.md"
+    echo "   • Scaffolds docs/templates/RFC-TEMPLATE.md and docs/templates/ADR-TEMPLATE.md"
+    if ! is_interactive; then
+      echo "⏭️ Non-interactive: skipping RFC/ADR setup (set ENABLE_RFC_ADR=yes to enable)."
+      return 0
+    fi
+    select want_rfc_adr in "No" "Yes"; do
+      case "$want_rfc_adr" in
+        Yes) want_rfc_adr="yes"; break ;;
+        No)  want_rfc_adr="no"; break ;;
+      esac
+    done
+  fi
+
+  if ! env_is_yes "$want_rfc_adr"; then
+    echo "⏭️ Skipping RFC/ADR setup."
+    return 0
+  fi
+
+  if [[ ! -d "$tpl_dir" ]]; then
+    echo "⚠️ RFC/ADR templates not found at ${tpl_dir}. Run setup.sh from the ai-optimizer checkout."
+    return 0
+  fi
+
+  # Git ignores empty dirs; .gitkeep keeps the RFC/ADR homes after clone.
+  mkdir -p docs/plan docs/adr
+  for keep in docs/plan/.gitkeep docs/adr/.gitkeep; do
+    [[ -e "$keep" ]] || touch "$keep"
+  done
+  copy_rfc_adr_template "$tpl_dir/RFC-TEMPLATE.md" "docs/templates/RFC-TEMPLATE.md"
+  copy_rfc_adr_template "$tpl_dir/ADR-TEMPLATE.md" "docs/templates/ADR-TEMPLATE.md"
+  append_rfc_adr_to_agents "$RULE_FILE"
+  write_cursor_rfc_adr_rule
+  RFC_ADR_ENABLED="yes"
+}
+
+select_rfc_adr_setup
+
+# -------------------------------
 # Summary
 # -------------------------------
 
@@ -1970,6 +2084,11 @@ if env_is_yes "${TGREP_INSTALLED:-no}"; then
   echo "   tgrep: installed (index: ${BUILD_TGREP_INDEX:-no}, serve: ${TGREP_START_SERVE:-no})"
 else
   echo "   tgrep: skipped"
+fi
+if env_is_yes "${RFC_ADR_ENABLED:-no}"; then
+  echo "   RFC/ADR: enabled (docs/templates/RFC-TEMPLATE.md, docs/templates/ADR-TEMPLATE.md, AGENTS.md)"
+else
+  echo "   RFC/ADR: skipped"
 fi
 if [[ "$DOCS_TOOL" == "qmd" ]]; then
   echo "   QMD collection: ${QMD_COLLECTION} (qmd://${QMD_COLLECTION})"

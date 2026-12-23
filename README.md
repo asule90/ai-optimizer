@@ -62,6 +62,17 @@ After RTK/memory/docs setup, the script estimates how many files are in the tree
 
 Adds `.tgrep/` to `.gitignore`, writes `~/.cursor/rules/tgrep.mdc`, and documents usage in `AGENTS.md` when enabled.
 
+## Optional RFC & ADR workflow
+
+Opt-in during setup (prompted interactively, or set `ENABLE_RFC_ADR=yes` non-interactively; defaults to skip when unset in non-interactive runs):
+
+- Appends the `## Implementation plans (RFC)` rules to `AGENTS.md` (idempotent — skipped if the heading already exists).
+- Scaffolds `docs/templates/RFC-TEMPLATE.md` and `docs/templates/ADR-TEMPLATE.md` (never overwrites existing files). Templates live outside `docs/plan/` so they don't collide with `RFC-*.md` numbering.
+- Creates `docs/plan/.gitkeep` and `docs/adr/.gitkeep` for the RFC and ADR directories.
+- For `AGENT=cursor`, also writes `~/.cursor/rules/rfc-adr.mdc`.
+
+Rule of thumb: write an **RFC** (`docs/plan/RFC-NNNN-<topic>-implementation-plan.md`) *before* implementing a major feature; write an **ADR** (`docs/adr/ADR-NNNN-<topic>.md`) *only after* the decision is implemented and merged.
+
 ## How `setup.sh` works
 
 1. **RTK** — installs and runs `rtk init` for your agent so command output is compressed before the model sees it.
@@ -81,6 +92,7 @@ Adds `.tgrep/` to `.gitignore`, writes `~/.cursor/rules/tgrep.mdc`, and document
 | `INSTALL_TGREP` | `yes` / `no` | Install optional tgrep (skip prompt) |
 | `BUILD_TGREP_INDEX` | `yes` / `no` | Run `tgrep index .` when tgrep is installed |
 | `TGREP_START_SERVE` | `yes` / `no` | Start `tgrep serve .` in the background after setup |
+| `ENABLE_RFC_ADR` | `yes` / `no` | Opt-in: scaffold `docs/templates/{RFC,ADR}-TEMPLATE.md`, `docs/plan/` & `docs/adr/`, and append RFC/ADR rules to `AGENTS.md` |
 | `AUTO_INSTALL_PREREQS` | `yes` / `no` | Auto-approve system package installs |
 | `SKIP_AGENT_CHECK` | `yes` / `no` | Skip agent install verification (e.g. Docker) |
 
